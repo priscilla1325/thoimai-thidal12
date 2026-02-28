@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="description"
+    content="CleanMadurai – Smart Waste Management System for Madurai city under தூய்மை திடல். IoT-enabled smart bin monitoring with Firebase and ESP32.">
+  <title>CleanMadurai – Smart Waste Management</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗑️</text></svg>">
+</head>
+
+<body>
+
+  <!-- ════════════ WRONG WASTE OVERLAY ════════════ -->
+  <div id="wrongWasteOverlay">
+    <div class="overlay-icon" id="wrongWasteEmoji">⚠️</div>
+    <div class="overlay-title">WRONG BIN!</div>
+    <div class="overlay-subtitle" id="wrongWasteMsg">This waste belongs in a different bin</div>
+    <div class="overlay-bins">
+      <div class="overlay-bin">
+        <div class="overlay-bin-icon">🌿</div>
+        <div class="overlay-bin-label">Biodegradable<br>(Wet/Organic)</div>
+      </div>
+      <div class="overlay-bin">
+        <div class="overlay-bin-icon">♻️</div>
+        <div class="overlay-bin-label">Non-Biodegradable<br>(Metal/Dry)</div>
+      </div>
+    </div>
+    <button class="btn-dismiss" onclick="dismissWrongWaste()">✓ Understood – I'll correct it</button>
+  </div>
+
+  <!-- ════════════ ALERT MODAL ════════════ -->
+  <div class="modal-overlay" id="alertModal">
+    <div class="modal-box">
+      <div class="modal-icon" id="alertModalIcon">🚨</div>
+      <div class="modal-title" id="alertModalTitle">Bin Capacity Alert!</div>
+      <div class="modal-body" id="alertModalBody">The bin has reached 80% capacity. Municipal authority has been
+        notified.</div>
+      <div class="modal-actions">
+        <button class="btn-secondary" style="flex:1" onclick="dismissAlertModal()">Dismiss</button>
+        <button class="btn-primary" style="flex:1" onclick="resolveAlert()">✓ Notify Ward Officer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════ TOAST CONTAINER ════════════ -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- ════════════ APP SHELL ════════════ -->
+  <div id="app">
+
+    <!-- HEADER -->
+    <header class="header">
+      <div class="header-logo">
+        <img src="assets/logo.png" alt="CleanMadurai" onerror="this.style.display='none'">
+        <div>
+          <div class="header-logo-text">CleanMadurai</div>
+          <div class="header-subtitle">தூய்மை திடல் · மதுரை</div>
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="live-badge"><span class="live-dot"></span>LIVE</div>
+        <select class="ward-selector" id="wardSelector" onchange="changeWard(this.value)">
+          <option value="12">Ward 12 – Anna Nagar</option>
+          <option value="13">Ward 13 – KK Nagar</option>
+          <option value="14">Ward 14 – Koodal Nagar</option>
+          <option value="15">Ward 15 – Goripalayam</option>
+          <option value="16">Ward 16 – Meenakshi Nagar</option>
+        </select>
+        <div class="header-clock" id="headerClock">23:17</div>
+        <button onclick="toggleRoleDropdown()"
+          style="background:rgba(255,255,255,0.06);border:1px solid var(--border);border-radius:8px;padding:5px 10px;color:var(--text-primary);font-size:0.7rem;font-weight:600;cursor:pointer;white-space:nowrap"
+          title="Switch Role">
+          <span id="roleBadge" style="color:var(--green)">👤 Citizen</span> ▾
+        </button>
+      </div>
+    </header>
+
+    <!-- ROLE DROPDOWN -->
+    <div id="roleDropdown"
+      style="position:fixed;top:64px;right:12px;z-index:500;background:var(--bg-secondary);border:1px solid var(--border-bright);border-radius:var(--radius-md);padding:8px;min-width:200px;box-shadow:0 8px 32px rgba(0,0,0,0.5);display:none">
+      <div
+        style="font-size:0.65rem;color:var(--text-muted);padding:4px 8px 8px;font-weight:600;text-transform:uppercase;letter-spacing:0.1em">
+        Switch Role</div>
+      <button onclick="switchRole('citizen')"
+        style="width:100%;text-align:left;background:none;border:none;color:var(--text-primary);padding:8px 10px;border-radius:6px;font-size:0.8rem;cursor:pointer;display:flex;align-items:center;gap:8px"
+        onmouseover="this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.background='none'">👤
+        <span><strong>Citizen</strong><br><span style="font-size:0.65rem;color:var(--text-muted)">Report overflows, earn
+            rewards</span></span></button>
+      <button onclick="switchRole('sanitation_worker')"
+        style="width:100%;text-align:left;background:none;border:none;color:var(--text-primary);padding:8px 10px;border-radius:6px;font-size:0.8rem;cursor:pointer;display:flex;align-items:center;gap:8px"
+        onmouseover="this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.background='none'">🧹
+        <span><strong>Sanitation Worker</strong><br><span style="font-size:0.65rem;color:var(--text-muted)">Manage
+            cleaning requests</span></span></button>
+      <button onclick="switchRole('admin')"
+        style="width:100%;text-align:left;background:none;border:none;color:var(--text-primary);padding:8px 10px;border-radius:6px;font-size:0.8rem;cursor:pointer;display:flex;align-items:center;gap:8px"
+        onmouseover="this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.background='none'">🏛️
+        <span><strong>Admin / Municipality</strong><br><span style="font-size:0.65rem;color:var(--text-muted)">Full
+            city-wide oversight</span></span></button>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div class="main-content">
+
+      <!-- ══ PAGE: DASHBOARD ══ -->
+      <div class="page active" id="page-dashboard">
+        <div class="page-title">🏙️ Smart Bin Dashboard</div>
+        <div class="page-desc" id="dashWardLabel">Ward 12 – Anna Nagar · Madurai Municipal Corporation</div>
+
+        <!-- Stats Row -->
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-num" style="color:var(--green)" id="statActiveBins">12</div>
+            <div class="stat-label">Active Bins</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" style="color:var(--orange)" id="statAlerts">0</div>
+            <div class="stat-label">Alerts</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" style="color:var(--blue)" id="statReports">3</div>
+            <div class="stat-label">Reports</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" style="color:var(--yellow)" id="statMyPoints">0</div>
+            <div class="stat-label">My Points</div>
+          </div>
+        </div>
+
+        <!-- BIN GRID CONTAINER FOR DESKTOP -->
+        <div class="bin-grid-container">
+
+          <!-- BIO BIN CARD -->
+          <div class="bin-card bio glass-card" id="bioBinCard">
+            <div class="bin-card-bg">🌿</div>
+            <div class="bin-header">
+              <div>
+                <div class="bin-id">BIN ID: B-12-01 · ESP32-BIO</div>
+                <div class="bin-name">🌿 Biodegradable Waste Bin</div>
+              </div>
+              <div class="bin-status-badge available" id="bioStatus">Available</div>
+            </div>
+
+            <!-- Fill Level -->
+            <div class="fill-bar-wrap">
+              <div class="fill-bar-header">
+                <span class="fill-label">Fill Level (Ultrasonic HC-SR04)</span>
+                <span class="fill-pct" id="bioFillPct" style="color:var(--green)">0%</span>
+              </div>
+              <div class="fill-track">
+                <div class="fill-bar bio" id="bioFillBar" style="width:0%"></div>
+                <div class="fill-marker"></div>
+              </div>
+            </div>
+
+            <!-- Sensors -->
+            <div class="sensor-grid">
+              <div class="sensor-item">
+                <span class="sensor-label">💧 Moisture (DHT11)</span>
+                <span class="sensor-value green" id="bioMoisture">—</span>
+              </div>
+              <div class="sensor-item">
+                <span class="sensor-label">📏 Ultrasonic Dist.</span>
+                <span class="sensor-value green" id="bioUltrasonic">—</span>
+              </div>
+              <div class="sensor-item">
+                <span class="sensor-label">🔬 Waste Detection</span>
+                <span class="sensor-value green" id="bioDetection">—</span>
+              </div>
+              <div class="sensor-item">
+                <span class="sensor-label">🕐 Last Update</span>
+                <span class="sensor-value green" id="bioLastUpdate" style="font-size:0.65rem">—</span>
+              </div>
+            </div>
+
+            <!-- Logic Info -->
+            <div
+              style="background:rgba(18,183,106,0.08);border:1px solid rgba(18,183,106,0.15);border-radius:8px;padding:8px 10px;margin-top:10px;font-size:0.68rem;color:var(--text-secondary);">
+              🔬 <strong style="color:var(--green)">Bio Detection Logic:</strong> If moisture &gt; 60% threshold →
+              Biodegradable ✓
+            </div>
+
+            <div class="bin-actions">
+              <button class="btn-danger" onclick="triggerWrongWaste('bio')">⚠ Wrong Waste</button>
+              <button class="btn-secondary" onclick="showBinDetails('bio')">📊 Details</button>
+              <button class="btn-primary" onclick="markCollected('bio')">✓ Mark Collected</button>
+            </div>
+          </div>
+
+          <!-- NON-BIO BIN CARD -->
+          <div class="bin-card nonbio glass-card" id="nonbioBinCard">
+            <div class="bin-card-bg">♻️</div>
+            <div class="bin-header">
+              <div>
+                <div class="bin-id">BIN ID: N-12-01 · ESP32-NBio</div>
+                <div class="bin-name">♻️ Non-Biodegradable Waste Bin</div>
+              </div>
+              <div class="bin-status-badge available" id="nonbioStatus">Available</div>
+            </div>
+
+            <div class="fill-bar-wrap">
+              <div class="fill-bar-header">
+                <span class="fill-label">Fill Level (Ultrasonic HC-SR04)</span>
+                <span class="fill-pct" id="nonbioFillPct" style="color:var(--blue)">0%</span>
+              </div>
+              <div class="fill-track">
+                <div class="fill-bar nonbio" id="nonbioFillBar" style="width:0%"></div>
+                <div class="fill-marker"></div>
+              </div>
+            </div>
+
+            <div class="sensor-grid">
+              <div class="sensor-item">
+                <span class="sensor-label">🔩 Metal Sensor</span>
+                <span class="sensor-value blue" id="nonbioMetal">—</span>
+              </div>
+              <div class="sensor-item">
+                <span class="sensor-label">👁️ IR Proximity</span>
+                <span class="sensor-value blue" id="nonbioIR">—</span>
+              </div>
+              <div class="sensor-item">
+                <span class="sensor-label">📏 Ultrasonic Dist.</span>
+                <span class="sensor-value blue" id="nonbioUltrasonic">—</span>
+              </div>
+              <div class="sensor-item">
+                <span class="sensor-label">🕐 Last Update</span>
+                <span class="sensor-value blue" id="nonbioLastUpdate" style="font-size:0.65rem">—</span>
+              </div>
+            </div>
+
+            <div
+              style="background:rgba(14,165,233,0.08);border:1px solid rgba(14,165,233,0.15);border-radius:8px;padding:8px 10px;margin-top:10px;font-size:0.68rem;color:var(--text-secondary);">
+              🔬 <strong style="color:var(--blue)">Non-Bio Logic:</strong> If metal detected OR IR dry waste detected →
+              Non-Biodegradable ✓<br>
+              <strong style="color:var(--red)">🔔 Buzzer:</strong> Wrong bin detected → Buzzer alert triggered
+              immediately
+            </div>
+
+            <div class="bin-actions">
+              <button class="btn-danger" onclick="triggerWrongWaste('nonbio')">⚠ Wrong Waste</button>
+              <button class="btn-secondary" onclick="showBinDetails('nonbio')">📊 Details</button>
+              <button class="btn-blue" onclick="markCollected('nonbio')">✓ Mark Collected</button>
+            </div>
+          </div>
+
+        </div> <!-- /bin-grid-container -->
+
+        <!-- IoT Signal Info -->
+        <div class="glass-card" style="padding:14px 16px;margin-bottom:16px;">
+          <div class="section-title" style="margin-bottom:10px;">📡 IoT Connectivity</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:6px;font-size:0.72rem">
+              <span style="font-size:1rem">📶</span>
+              <span>ESP32 WiFi: <strong style="color:var(--green)">Connected</strong></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:0.72rem">
+              <span style="font-size:1rem">🔥</span>
+              <span>Firebase: <strong style="color:var(--green)">Online</strong></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:0.72rem">
+              <span style="font-size:1rem">🌡️</span>
+              <span>Update: <strong style="color:var(--green)">Every 3s</strong></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:0.72rem">
+              <span style="font-size:1rem">☁️</span>
+              <span>Cloud: <strong style="color:var(--green)" id="cloudSyncTime">Synced</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ══ PAGE NAV ══ -->
+        <div class="page-nav-bar">
+          <button class="page-nav-btn prev" onclick="navigatePage('prev', 'dashboard')" disabled>
+            <span class="pnb-arrow">←</span>
+            <span class="pnb-label">Previous</span>
+          </button>
+          <div class="page-nav-dots">
+            <span class="pnd active" title="Dashboard"></span>
+            <span class="pnd" title="IoT Feed" onclick="navigate('iot')"></span>
+            <span class="pnd" title="Map" onclick="navigate('map')"></span>
+            <span class="pnd" title="Report" onclick="navigate('report')"></span>
+            <span class="pnd" title="Rewards" onclick="navigate('rewards')"></span>
+            <span class="pnd" title="Alerts" onclick="navigate('alerts')"></span>
+            <span class="pnd" title="Admin" onclick="navigate('admin')"></span>
+          </div>
+          <button class="page-nav-btn next" onclick="navigatePage('next', 'dashboard')">
+            <span class="pnb-label">IoT Feed</span>
+            <span class="pnb-arrow">→</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ══ PAGE: IOT LIVE FEED ══ -->
+      <div class="page" id="page-iot">
+        <div class="page-title">📡 IoT Live Feed</div>
+        <div class="page-desc">Firebase Realtime Database · ESP32 Sensor Stream</div>
+
+        <!-- IoT Flow Diagram -->
+        <div class="section-title">System Architecture</div>
+        <div class="glass-card" style="padding:16px;margin-bottom:16px;">
+          <div class="iot-flow">
+            <div class="iot-node">
+              <div class="iot-node-icon esp32">🤖</div>
+              <div class="iot-node-label">ESP32<br>Sensors</div>
+            </div>
+            <div class="iot-arrow">
+              <div class="iot-arrow-line">
+                <div class="iot-arrow-dot"></div>
+              </div>
+              <div class="iot-arrow-head">▶</div>
+            </div>
+            <div class="iot-node">
+              <div class="iot-node-icon firebase">🔥</div>
+              <div class="iot-node-label">Firebase<br>RTDB</div>
+            </div>
+            <div class="iot-arrow">
+              <div class="iot-arrow-line">
+                <div class="iot-arrow-dot" style="animation-delay:0.7s"></div>
+              </div>
+              <div class="iot-arrow-head">▶</div>
+            </div>
+            <div class="iot-node">
+              <div class="iot-node-icon cloud">☁️</div>
+              <div class="iot-node-label">Cloud<br>API</div>
+            </div>
+            <div class="iot-arrow">
+              <div class="iot-arrow-line">
+                <div class="iot-arrow-dot" style="animation-delay:1.4s"></div>
+              </div>
+              <div class="iot-arrow-head">▶</div>
+            </div>
+            <div class="iot-node">
+              <div class="iot-node-icon dashboard">📊</div>
+              <div class="iot-node-label">Dashboard<br>/ Alerts</div>
+            </div>
+          </div>
+          <div style="text-align:center;font-size:0.68rem;color:var(--text-muted);margin-top:8px;">
+            Sensor data pushed every 3 seconds via WiFi · HTTPS encrypted
+          </div>
+        </div>
+
+        <!-- Firebase JSON Viewer -->
+        <div class="section-title">Firebase Realtime DB · Live Data</div>
+        <div class="firebase-panel">
+          <div class="firebase-header">
+            <span class="firebase-icon">🔥</span>
+            <span class="firebase-title">Firebase Console · madurai-smartwaste.firebaseio.com</span>
+            <span class="firebase-status">● LIVE</span>
+          </div>
+          <div class="json-viewer" id="firebaseJsonView">Loading...</div>
+        </div>
+
+        <!-- Live Packet Stream -->
+        <div class="section-title">Live ESP32 Data Stream</div>
+        <div class="glass-card" style="padding:12px;margin-bottom:16px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <div style="font-size:0.72rem;color:var(--text-secondary);">Incoming data packets from ESP32 modules</div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-secondary" style="padding:5px 10px;font-size:0.65rem" id="streamToggle"
+                onclick="toggleStream()">⏸ Pause</button>
+            </div>
+          </div>
+          <div class="packet-stream" id="packetStream"></div>
+        </div>
+
+        <!-- Sensor Override Sliders -->
+        <div class="section-title">Manual Sensor Override (Demo)</div>
+        <div class="glass-card" style="padding:16px;margin-bottom:16px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+            <div>
+              <div style="font-size:0.75rem;font-weight:700;color:var(--green);margin-bottom:10px;">🌿 Bio Bin Sensors
+              </div>
+              <div class="slider-item">
+                <div class="slider-header">
+                  <span class="slider-name">Moisture %</span>
+                  <span class="slider-val" id="slBioMoistureVal">65%</span>
+                </div>
+                <input type="range" id="slBioMoisture" min="0" max="100" value="65"
+                  oninput="overrideSensor('bioMoisture',this.value)">
+              </div>
+              <div class="slider-item">
+                <div class="slider-header">
+                  <span class="slider-name">Fill Level %</span>
+                  <span class="slider-val" id="slBioFillVal">40%</span>
+                </div>
+                <input type="range" id="slBioFill" min="0" max="100" value="40"
+                  oninput="overrideSensor('bioFill',this.value)">
+              </div>
+            </div>
+            <div>
+              <div style="font-size:0.75rem;font-weight:700;color:var(--blue);margin-bottom:10px;">♻️ Non-Bio Sensors
+              </div>
+              <div class="slider-item">
+                <div class="slider-header">
+                  <span class="slider-name">Fill Level %</span>
+                  <span class="slider-val" id="slNonbioFillVal">25%</span>
+                </div>
+                <input type="range" id="slNonbioFill" min="0" max="100" value="25"
+                  oninput="overrideSensor('nonbioFill',this.value)">
+              </div>
+              <div class="slider-item" style="display:flex;align-items:center;gap:10px;margin-top:14px;">
+                <input type="checkbox" id="slMetal" style="width:18px;height:18px;accent-color:var(--blue)"
+                  onchange="overrideSensor('metal',this.checked)">
+                <label for="slMetal" style="font-size:0.75rem;cursor:pointer">🔩 Metal Detected</label>
+              </div>
+              <div class="slider-item" style="display:flex;align-items:center;gap:10px;">
+                <input type="checkbox" id="slIR" checked style="width:18px;height:18px;accent-color:var(--blue)"
+                  onchange="overrideSensor('ir',this.checked)">
+                <label for="slIR" style="font-size:0.75rem;cursor:pointer">👁️ IR Proximity</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ESP32 Code Snippet -->
+        <div class="section-title">ESP32 Arduino Code (Sensor Logic)</div>
+        <div class="code-block">
+          <div class="code-header">
+            <div class="code-dots">
+              <div class="code-dot code-dot-red"></div>
+              <div class="code-dot code-dot-yellow"></div>
+              <div class="code-dot code-dot-green"></div>
+            </div>
+            <div class="code-filename">smart_bin_esp32.ino</div>
+            <div style="margin-left:auto;font-size:0.62rem;color:var(--text-muted);">Arduino / C++</div>
+          </div>
+          <div class="code-body">
+            <pre id="esp32Code"></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ PAGE: MAP ══ -->
+      <div class="page" id="page-map">
+        <div class="page-title">🗺️ Madurai Bin Map</div>
+        <div class="page-desc">Live bin locations across Madurai city wards</div>
+
+        <div class="map-container">
+          <svg id="maduraiMap" viewBox="0 0 500 360" xmlns="http://www.w3.org/2000/svg">
+            <!-- City boundary -->
+            <rect width="500" height="360" fill="#070B14" />
+            <!-- Grid -->
+            <defs>
+              <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="0.5" />
+              </pattern>
+              <marker id="arrowHead" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
+                <polygon points="0 0, 6 3, 0 6" fill="rgba(255,255,255,0.2)" />
+              </marker>
+            </defs>
+            <rect width="500" height="360" fill="url(#grid)" />
+
+            <!-- City outline (stylized Madurai) -->
+            <ellipse cx="250" cy="180" rx="195" ry="155" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1.5"
+              stroke-dasharray="8,4" />
+
+            <!-- Roads -->
+            <line x1="60" y1="180" x2="440" y2="180" stroke="rgba(255,255,255,0.08)" stroke-width="3" />
+            <line x1="250" y1="30" x2="250" y2="330" stroke="rgba(255,255,255,0.08)" stroke-width="3" />
+            <line x1="100" y1="80" x2="400" y2="280" stroke="rgba(255,255,255,0.05)" stroke-width="2" />
+            <line x1="400" y1="80" x2="100" y2="280" stroke="rgba(255,255,255,0.05)" stroke-width="2" />
+            <!-- Ring road -->
+            <ellipse cx="250" cy="180" rx="120" ry="90" fill="none" stroke="rgba(255,255,255,0.06)"
+              stroke-width="1.5" />
+
+            <!-- Road labels -->
+            <text x="248" y="175" fill="rgba(255,255,255,0.2)" font-size="8" font-family="Outfit,sans-serif"
+              text-anchor="middle">GH Road</text>
+            <text x="150" y="60" fill="rgba(255,255,255,0.15)" font-size="7" font-family="Outfit,sans-serif"
+              text-anchor="middle">Anna Nagar</text>
+            <text x="370" y="60" fill="rgba(255,255,255,0.15)" font-size="7" font-family="Outfit,sans-serif"
+              text-anchor="middle">KK Nagar</text>
+            <text x="370" y="310" fill="rgba(255,255,255,0.15)" font-size="7" font-family="Outfit,sans-serif"
+              text-anchor="middle">Koodal Nagar</text>
+            <text x="130" y="310" fill="rgba(255,255,255,0.15)" font-size="7" font-family="Outfit,sans-serif"
+              text-anchor="middle">Goripalayam</text>
+
+            <!-- Meenakshi Temple landmark -->
+            <rect x="236" y="166" width="28" height="28" rx="4" fill="rgba(234,179,8,0.15)" stroke="rgba(234,179,8,0.4)"
+              stroke-width="1" />
+            <text x="250" y="185" fill="#EAB308" font-size="12" text-anchor="middle">🛕</text>
+            <text x="250" y="205" fill="rgba(234,179,8,0.7)" font-size="6.5" text-anchor="middle"
+              font-family="Outfit,sans-serif">Meenakshi Temple</text>
+
+            <!-- Madurai Junction -->
+            <rect x="222" y="102" width="56" height="16" rx="3" fill="rgba(14,165,233,0.1)"
+              stroke="rgba(14,165,233,0.3)" stroke-width="0.8" />
+            <text x="250" y="114" fill="rgba(14,165,233,0.7)" font-size="7" text-anchor="middle"
+              font-family="Outfit,sans-serif">🚉 Madurai Junction</text>
+
+            <!-- Ward labels -->
+            <text x="130" y="130" fill="rgba(255,255,255,0.18)" font-size="8" font-family="Outfit,sans-serif"
+              font-weight="600">Ward 12</text>
+            <text x="345" y="130" fill="rgba(255,255,255,0.18)" font-size="8" font-family="Outfit,sans-serif"
+              font-weight="600">Ward 13</text>
+            <text x="345" y="260" fill="rgba(255,255,255,0.18)" font-size="8" font-family="Outfit,sans-serif"
+              font-weight="600">Ward 14</text>
+            <text x="130" y="260" fill="rgba(255,255,255,0.18)" font-size="8" font-family="Outfit,sans-serif"
+              font-weight="600">Ward 15</text>
+            <text x="245" y="338" fill="rgba(255,255,255,0.18)" font-size="8" font-family="Outfit,sans-serif"
+              font-weight="600">Ward 16</text>
+
+            <!-- BIN MARKERS (rendered by JS) -->
+            <g id="mapBinMarkers"></g>
+          </svg>
+          <div class="map-legend">
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#12B76A"></div>OK (&lt;60%)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#F97316"></div>Warning (&gt;60%)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#EF4444"></div>Alert (&gt;80%)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#8B5CF6"></div>Collecting
+            </div>
+            <div class="legend-item">🌿 Bio &nbsp; ♻️ Non-Bio</div>
+          </div>
+        </div>
+
+        <div id="mapPopup" class="map-popup"></div>
+
+        <!-- Ward bin listing -->
+        <div class="section-title">All Ward Bins</div>
+        <div id="allBinsList" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+        <!-- ══ PAGE NAV ══ -->
+        <div class="page-nav-bar">
+          <button class="page-nav-btn prev" onclick="navigatePage('prev', 'map')">
+            <span class="pnb-arrow">←</span>
+            <span class="pnb-label">IoT Feed</span>
+          </button>
+          <div class="page-nav-dots">
+            <span class="pnd" title="Dashboard" onclick="navigate('dashboard')"></span>
+            <span class="pnd" title="IoT Feed" onclick="navigate('iot')"></span>
+            <span class="pnd active" title="Map"></span>
+            <span class="pnd" title="Report" onclick="navigate('report')"></span>
+            <span class="pnd" title="Rewards" onclick="navigate('rewards')"></span>
+            <span class="pnd" title="Alerts" onclick="navigate('alerts')"></span>
+            <span class="pnd" title="Admin" onclick="navigate('admin')"></span>
+          </div>
+          <button class="page-nav-btn next" onclick="navigatePage('next', 'map')">
+            <span class="pnb-label">Citizen Hub</span>
+            <span class="pnb-arrow">→</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ══ PAGE: CITIZEN HUB ══ -->
+      <div class="page" id="page-report">
+        <div class="page-title">👤 Citizen Hub</div>
+        <div class="page-desc">Live monitoring · Report overflows · Track your complaints</div>
+
+        <!-- ── TAB BAR ── -->
+        <div class="citizen-tabs" id="citizenTabs">
+          <button class="ctab active" id="ctab-monitor" onclick="switchCitizenTab('monitor')">
+            <span>📊</span> Live Bins
+          </button>
+          <button class="ctab" id="ctab-report" onclick="switchCitizenTab('report')">
+            <span>📸</span> Report
+          </button>
+          <button class="ctab" id="ctab-track" onclick="switchCitizenTab('track')">
+            <span>📋</span> Track
+            <span class="ctab-badge" id="ctabTrackBadge" style="display:none">0</span>
+          </button>
+        </div>
+
+        <!-- ══════════ TAB: LIVE BIN MONITORING ══════════ -->
+        <div class="ctab-panel active" id="cpanel-monitor">
+
+          <div class="citizen-info-bar">
+            <span>🏘️ Ward <strong id="cMonitorWard">12</strong></span>
+            <span class="live-pill"><span class="live-dot"></span>LIVE</span>
+          </div>
+
+          <!-- BIO BIN STATUS CARD -->
+          <div class="cbin-card bio-status" id="cBioBinCard">
+            <div class="cbin-top">
+              <div class="cbin-icon">🌿</div>
+              <div class="cbin-info">
+                <div class="cbin-name">Biodegradable Bin</div>
+                <div class="cbin-id">B-12-01 · Anna Nagar</div>
+              </div>
+              <div class="cbin-status-badge green" id="cBioStatusBadge">🟢 OK</div>
+            </div>
+
+            <!-- Circular Fill Gauge -->
+            <div class="gauge-row">
+              <div class="gauge-wrap">
+                <svg class="gauge-svg" viewBox="0 0 120 120">
+                  <circle class="gauge-bg" cx="60" cy="60" r="52" />
+                  <circle class="gauge-fill bio-gauge" id="cBioGaugeFill" cx="60" cy="60" r="52"
+                    stroke-dasharray="0 327" stroke-dashoffset="0" />
+                </svg>
+                <div class="gauge-center">
+                  <div class="gauge-pct" id="cBioFillPct">0%</div>
+                  <div class="gauge-sub">Fill Level</div>
+                </div>
+              </div>
+              <div class="cbin-details">
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">💧 Moisture</span>
+                  <span class="cbin-detail-val green" id="cBioMoisture">—</span>
+                </div>
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">📏 Distance</span>
+                  <span class="cbin-detail-val green" id="cBioDistance">—</span>
+                </div>
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">🔬 Type</span>
+                  <span class="cbin-detail-val green" id="cBioDetection">—</span>
+                </div>
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">🕐 Updated</span>
+                  <span class="cbin-detail-val" id="cBioUpdated" style="font-size:0.62rem">—</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Status Color Strip -->
+            <div class="cbin-status-strip" id="cBioStrip">
+              <div class="strip-item active" id="cBioStripGreen">🟢 OK (&lt;60%)</div>
+              <div class="strip-item" id="cBioStripYellow">🟡 Warning (&gt;60%)</div>
+              <div class="strip-item" id="cBioStripRed">🔴 Alert (&gt;80%)</div>
+            </div>
+          </div>
+
+          <!-- NON-BIO BIN STATUS CARD -->
+          <div class="cbin-card nonbio-status" id="cNonbioBinCard">
+            <div class="cbin-top">
+              <div class="cbin-icon">♻️</div>
+              <div class="cbin-info">
+                <div class="cbin-name">Non-Biodegradable Bin</div>
+                <div class="cbin-id">N-12-01 · Anna Nagar</div>
+              </div>
+              <div class="cbin-status-badge green" id="cNonbioStatusBadge">🟢 OK</div>
+            </div>
+
+            <div class="gauge-row">
+              <div class="gauge-wrap">
+                <svg class="gauge-svg" viewBox="0 0 120 120">
+                  <circle class="gauge-bg" cx="60" cy="60" r="52" />
+                  <circle class="gauge-fill nonbio-gauge" id="cNonbioGaugeFill" cx="60" cy="60" r="52"
+                    stroke-dasharray="0 327" stroke-dashoffset="0" />
+                </svg>
+                <div class="gauge-center">
+                  <div class="gauge-pct" id="cNonbioFillPct">0%</div>
+                  <div class="gauge-sub">Fill Level</div>
+                </div>
+              </div>
+              <div class="cbin-details">
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">🔩 Metal</span>
+                  <span class="cbin-detail-val blue" id="cNonbioMetal">—</span>
+                </div>
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">👁️ IR Sensor</span>
+                  <span class="cbin-detail-val blue" id="cNonbioIR">—</span>
+                </div>
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">📏 Distance</span>
+                  <span class="cbin-detail-val blue" id="cNonbioDistance">—</span>
+                </div>
+                <div class="cbin-detail-row">
+                  <span class="cbin-detail-label">🕐 Updated</span>
+                  <span class="cbin-detail-val" id="cNonbioUpdated" style="font-size:0.62rem">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="cbin-status-strip" id="cNonbioStrip">
+              <div class="strip-item active" id="cNonbioStripGreen">🟢 OK (&lt;60%)</div>
+              <div class="strip-item" id="cNonbioStripYellow">🟡 Warning (&gt;60%)</div>
+              <div class="strip-item" id="cNonbioStripRed">🔴 Alert (&gt;80%)</div>
+            </div>
+          </div>
+
+          <!-- Legend -->
+          <div class="cstatus-legend">
+            <div class="legend-row">
+              <span class="legend-dot" style="background:#12B76A"></span>
+              <span><strong style="color:#12B76A">Green</strong> – Normal (0–59%)</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-dot" style="background:#EAB308"></span>
+              <span><strong style="color:#EAB308">Yellow</strong> – Warning (60–79%)</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-dot" style="background:#EF4444"></span>
+              <span><strong style="color:#EF4444">Red</strong> – Alert (80%+)</span>
+            </div>
+          </div>
+
+        </div><!-- /cpanel-monitor -->
+
+
+        <!-- ══════════ TAB: OVERFLOW REPORT ══════════ -->
+        <div class="ctab-panel" id="cpanel-report">
+
+          <div class="first-reporter-tag" style="margin-bottom:16px;">
+            ⭐ First reporter earns <strong>+50 pts</strong> · Subsequent reporters earn <strong>+25 pts</strong>
+          </div>
+
+          <div class="report-form">
+
+            <!-- Photo Upload -->
+            <div class="form-group">
+              <label class="form-label">📷 Photo Evidence <span class="form-required">Required</span></label>
+              <div class="photo-upload" id="photoUploadZone" onclick="document.getElementById('photoFile').click()">
+                <div class="photo-upload-icon">📷</div>
+                <div class="photo-upload-text">Tap to capture or upload photo</div>
+                <div class="photo-upload-hint">Camera opens automatically on mobile · JPG, PNG, HEIC</div>
+              </div>
+              <input type="file" id="photoFile" accept="image/*" capture="environment" style="display:none"
+                onchange="previewPhoto(this)">
+              <img id="photoPreview" alt="Preview"
+                style="display:none;width:100%;border-radius:12px;margin-top:10px;max-height:200px;object-fit:cover;">
+            </div>
+
+            <!-- Bin Type -->
+            <div class="form-group">
+              <label class="form-label">🗑️ Bin Type</label>
+              <div class="bin-type-toggle">
+                <button class="toggle-btn bio active" id="toggleBio" onclick="selectBinType('bio')">
+                  🌿 Biodegradable
+                </button>
+                <button class="toggle-btn nonbio" id="toggleNonbio" onclick="selectBinType('nonbio')">
+                  ♻️ Non-Biodegradable
+                </button>
+              </div>
+            </div>
+
+            <!-- Auto-capture row: Username + DateTime -->
+            <div class="auto-capture-row">
+              <div class="auto-capture-card" id="autoCaptureUser">
+                <div class="auto-capture-icon">👤</div>
+                <div>
+                  <div class="auto-capture-label">Username</div>
+                  <div class="auto-capture-val" id="autoUsername">Not set</div>
+                </div>
+                <div class="auto-capture-status" id="autoUserStatus">⚠</div>
+              </div>
+              <div class="auto-capture-card">
+                <div class="auto-capture-icon">🕐</div>
+                <div>
+                  <div class="auto-capture-label">Date & Time</div>
+                  <div class="auto-capture-val" id="autoDateTime">—</div>
+                </div>
+                <div class="auto-capture-status" style="color:var(--green)">✓</div>
+              </div>
+            </div>
+
+            <!-- Name input -->
+            <div class="form-group">
+              <label class="form-label">👤 Your Name / Username</label>
+              <input type="text" class="form-input" id="reportName" placeholder="Enter your name"
+                oninput="updateAutoUsername(this.value)">
+            </div>
+
+            <!-- GPS Location -->
+            <div class="form-group">
+              <label class="form-label">📍 GPS Location <span class="auto-tag">Auto-Detect</span></label>
+              <div class="location-row">
+                <input type="text" class="form-input" id="reportLocation" placeholder="Tap GPS button to auto-detect">
+                <button class="btn-locate" onclick="detectLocation()" id="gpsBtn">📍 GPS</button>
+              </div>
+              <div class="gps-status-bar" id="reportCoords">
+                <span style="color:var(--text-muted);font-size:0.68rem">📡 GPS coordinates will appear here after
+                  detection</span>
+              </div>
+            </div>
+
+            <!-- Description -->
+            <div class="form-group">
+              <label class="form-label">📝 Description</label>
+              <textarea class="form-input" id="reportDesc" rows="3"
+                placeholder="Describe the overflow — location details, severity, etc. (optional)"></textarea>
+            </div>
+
+            <!-- Ward -->
+            <div class="form-group">
+              <label class="form-label">🏘️ Ward</label>
+              <select class="form-input" id="reportWard">
+                <option>Ward 12 – Anna Nagar</option>
+                <option>Ward 13 – KK Nagar</option>
+                <option>Ward 14 – Koodal Nagar</option>
+                <option>Ward 15 – Goripalayam</option>
+                <option>Ward 16 – Meenakshi Nagar</option>
+              </select>
+            </div>
+
+            <div class="report-summary-box" id="reportSummaryBox" style="display:none">
+              <div class="report-summary-title">📋 Report Summary</div>
+              <div class="report-summary-row"><span>👤 Name</span><span id="sumName">—</span></div>
+              <div class="report-summary-row"><span>🕐 Time</span><span id="sumTime">—</span></div>
+              <div class="report-summary-row"><span>📍 GPS</span><span id="sumGPS">—</span></div>
+              <div class="report-summary-row"><span>📸 Photo</span><span id="sumPhoto">—</span></div>
+            </div>
+
+            <button class="btn-primary" style="width:100%;justify-content:center;padding:14px;font-size:0.9rem;"
+              onclick="submitReport()">
+              📤 Submit Report & Earn Points
+            </button>
+          </div>
+        </div><!-- /cpanel-report -->
+
+
+        <!-- ══════════ TAB: COMPLAINT TRACKING ══════════ -->
+        <div class="ctab-panel" id="cpanel-track">
+
+          <!-- Stats -->
+          <div class="track-stats">
+            <div class="track-stat">
+              <div class="track-stat-num" id="tStatSubmitted" style="color:var(--blue)">0</div>
+              <div class="track-stat-label">Submitted</div>
+            </div>
+            <div class="track-stat">
+              <div class="track-stat-num" id="tStatAssigned" style="color:var(--yellow)">0</div>
+              <div class="track-stat-label">Assigned</div>
+            </div>
+            <div class="track-stat">
+              <div class="track-stat-num" id="tStatInProgress" style="color:var(--orange)">0</div>
+              <div class="track-stat-label">In Progress</div>
+            </div>
+            <div class="track-stat">
+              <div class="track-stat-num" id="tStatResolved" style="color:var(--green)">0</div>
+              <div class="track-stat-label">Resolved</div>
+            </div>
+          </div>
+
+          <!-- Pipeline visual -->
+          <div class="track-pipeline">
+            <div class="pipeline-step done" id="pipe-submitted">
+              <div class="pipe-dot"></div>
+              <div class="pipe-label">Submitted</div>
+            </div>
+            <div class="pipe-line" id="pipeLine1"></div>
+            <div class="pipeline-step" id="pipe-assigned">
+              <div class="pipe-dot"></div>
+              <div class="pipe-label">Assigned</div>
+            </div>
+            <div class="pipe-line" id="pipeLine2"></div>
+            <div class="pipeline-step" id="pipe-inprogress">
+              <div class="pipe-dot"></div>
+              <div class="pipe-label">In Progress</div>
+            </div>
+            <div class="pipe-line" id="pipeLine3"></div>
+            <div class="pipeline-step" id="pipe-resolved">
+              <div class="pipe-dot"></div>
+              <div class="pipe-label">Resolved</div>
+            </div>
+          </div>
+
+          <!-- Complaint list -->
+          <div class="section-title" style="margin-top:20px">My Complaints</div>
+          <div id="complaintList">
+            <div class="empty-complaints">
+              <div style="font-size:2.5rem;margin-bottom:8px">📋</div>
+              <div style="font-size:0.85rem;color:var(--text-secondary);font-weight:600">No complaints yet</div>
+              <div style="font-size:0.72rem;color:var(--text-muted);margin-top:4px">Submit a report to start tracking
+              </div>
+              <button onclick="switchCitizenTab('report')"
+                style="margin-top:12px;background:var(--green-dim);color:var(--green);border:1px solid rgba(18,183,106,0.3);border-radius:8px;padding:8px 18px;font-size:0.75rem;font-weight:700;cursor:pointer">
+                📸 Report Now
+              </button>
+            </div>
+          </div>
+        </div><!-- /cpanel-track -->
+
+        <!-- ══ PAGE NAV ══ -->
+        <div class="page-nav-bar">
+          <button class="page-nav-btn prev" onclick="navigatePage('prev', 'report')">
+            <span class="pnb-arrow">←</span>
+            <span class="pnb-label">Map</span>
+          </button>
+          <div class="page-nav-dots">
+            <span class="pnd" title="Dashboard" onclick="navigate('dashboard')"></span>
+            <span class="pnd" title="IoT Feed" onclick="navigate('iot')"></span>
+            <span class="pnd" title="Map" onclick="navigate('map')"></span>
+            <span class="pnd active" title="Report"></span>
+            <span class="pnd" title="Rewards" onclick="navigate('rewards')"></span>
+            <span class="pnd" title="Alerts" onclick="navigate('alerts')"></span>
+            <span class="pnd" title="Admin" onclick="navigate('admin')"></span>
+          </div>
+          <button class="page-nav-btn next" onclick="navigatePage('next', 'report')">
+            <span class="pnb-label">Rewards</span>
+            <span class="pnb-arrow">→</span>
+          </button>
+        </div>
+
+      </div><!-- /page-report -->
+
+      <!-- ══ PAGE: REWARDS ══ -->
+      <div class="page" id="page-rewards">
+        <div class="page-title">🎁 Reward System</div>
+        <div class="page-desc">Earn · Compete · Redeem · Make Madurai Cleaner</div>
+
+        <!-- ── HORIZONTAL TABS ── -->
+        <div class="rwd-tabs">
+          <button class="rwd-tab active" id="rtab-points" onclick="switchRewardTab('points')">🌟 My Points</button>
+          <button class="rwd-tab" id="rtab-leaderboard" onclick="switchRewardTab('leaderboard')">🏆 Leaderboard</button>
+          <button class="rwd-tab" id="rtab-redeem" onclick="switchRewardTab('redeem')">🎫 Rewards</button>
+          <button class="rwd-tab" id="rtab-community" onclick="switchRewardTab('community')">🌳 Community</button>
+        </div>
+
+        <!-- ════ TAB: MY POINTS ════ -->
+        <div class="rwd-panel active" id="rpanel-points">
+
+          <!-- Points Hero -->
+          <div class="rewards-hero">
+            <div class="points-display" id="rewardsTotal">0</div>
+            <div class="points-label">தூய்மை திடல் POINTS</div>
+            <div class="level-badge" id="rewardsLevel">🌱 Rising Citizen</div>
+            <div class="progress-to-next">
+              <div class="progress-text">
+                <span id="progressFrom">0 pts</span>
+                <span id="progressLabel">→ Eco Warrior at 100 pts</span>
+                <span id="progressTo">100 pts</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="progressFill" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- How to Earn -->
+          <div class="section-title">How to Earn Points</div>
+          <div class="earn-grid">
+            <div class="earn-card">
+              <div class="earn-icon">📸</div>
+              <div class="earn-info">
+                <div class="earn-title">Valid Overflow Report</div>
+                <div class="earn-desc">Submit a verified bin overflow report</div>
+              </div>
+              <div class="earn-pts">+20</div>
+            </div>
+            <div class="earn-card">
+              <div class="earn-icon">🥇</div>
+              <div class="earn-info">
+                <div class="earn-title">First Reporter Bonus</div>
+                <div class="earn-desc">Be the first to report in that ward</div>
+              </div>
+              <div class="earn-pts first">+30</div>
+            </div>
+            <div class="earn-card">
+              <div class="earn-icon">♻️</div>
+              <div class="earn-info">
+                <div class="earn-title">Correct Segregation</div>
+                <div class="earn-desc">Waste classified in correct bin</div>
+              </div>
+              <div class="earn-pts seg">+5</div>
+            </div>
+            <div class="earn-card">
+              <div class="earn-icon">📅</div>
+              <div class="earn-info">
+                <div class="earn-title">Daily Participation</div>
+                <div class="earn-desc">Log in and engage each day</div>
+              </div>
+              <div class="earn-pts daily">+2</div>
+            </div>
+          </div>
+
+          <!-- Points History -->
+          <div class="section-title" style="margin-top:20px">Points History</div>
+          <div class="history-list" id="historyList">
+            <div style="text-align:center;color:var(--text-muted);font-size:0.8rem;padding:20px;">
+              Submit reports to earn points! 🌿
+            </div>
+          </div>
+        </div><!-- /rpanel-points -->
+
+
+        <!-- ════ TAB: MONTHLY LEADERBOARD ════ -->
+        <div class="rwd-panel" id="rpanel-leaderboard">
+
+          <!-- Month badge -->
+          <div class="month-badge">
+            <span class="month-icon">📅</span>
+            <span id="lbMonthLabel">February 2026 — Monthly Rankings</span>
+            <span class="month-live">LIVE</span>
+          </div>
+
+          <!-- Top 3 Podium -->
+          <div class="podium">
+            <div class="podium-slot rank2" id="podium2">
+              <div class="podium-avatar">S</div>
+              <div class="podium-name">Selvi M</div>
+              <div class="podium-pts">248 pts</div>
+              <div class="podium-block rank2-block">🥈</div>
+            </div>
+            <div class="podium-slot rank1" id="podium1">
+              <div class="podium-crown">👑</div>
+              <div class="podium-avatar gold">P</div>
+              <div class="podium-name">Priya S</div>
+              <div class="podium-pts">350 pts</div>
+              <div class="podium-block rank1-block">🥇</div>
+            </div>
+            <div class="podium-slot rank3" id="podium3">
+              <div class="podium-avatar">M</div>
+              <div class="podium-name">Murugan K</div>
+              <div class="podium-pts">210 pts</div>
+              <div class="podium-block rank3-block">🥉</div>
+            </div>
+          </div>
+
+          <!-- Full Top 10 List -->
+          <div class="section-title">Top 10 Citizens — This Month</div>
+          <div class="leaderboard-list" id="leaderboardList"></div>
+
+          <!-- Digital Certificate -->
+          <div class="section-title" style="margin-top:20px">🏅 Digital Recognition Certificate</div>
+          <div class="cert-box" id="certificateBox">
+            <div class="cert-header">
+              <div class="cert-logo">🗑️</div>
+              <div>
+                <div class="cert-org">Madurai Municipal Corporation</div>
+                <div class="cert-sub">தூய்மை திடல் – Smart Waste Program</div>
+              </div>
+            </div>
+            <div class="cert-body">
+              <div class="cert-title-text">Certificate of Recognition</div>
+              <div class="cert-awarded">Awarded to</div>
+              <div class="cert-name" id="certName">— Your Name —</div>
+              <div class="cert-reason" id="certReason">For active participation in keeping Madurai clean</div>
+              <div class="cert-meta">
+                <span id="certPts">0 Points Earned</span> · <span id="certLevel">Rising Citizen</span>
+              </div>
+              <div class="cert-date" id="certDate">February 2026</div>
+            </div>
+            <div class="cert-footer">
+              <div class="cert-seal">🏛️</div>
+              <div style="font-size:0.6rem;color:var(--text-muted)">Digitally certified · CleanMadurai System</div>
+            </div>
+          </div>
+          <button class="btn-primary" style="width:100%;justify-content:center;margin-top:10px;"
+            onclick="downloadCertificate()">
+            📥 Download Certificate
+          </button>
+
+        </div><!-- /rpanel-leaderboard -->
+
+
+        <!-- ════ TAB: REWARDS & REDEEM ════ -->
+        <div class="rwd-panel" id="rpanel-redeem">
+
+          <!-- Top 3 Special Rewards -->
+          <div class="section-title">🥇 Top 3 Monthly Rewards</div>
+          <div class="top3-rewards">
+            <div class="top3-card gold">
+              <div class="top3-rank">🥇 1st Place</div>
+              <div class="top3-icon">🚌</div>
+              <div class="top3-title">Transport Recharge Credit</div>
+              <div class="top3-desc">₹500 public transport recharge to your SmartCard</div>
+              <div class="top3-val">₹500 Credit</div>
+            </div>
+            <div class="top3-card silver">
+              <div class="top3-rank">🥈 2nd Place</div>
+              <div class="top3-icon">🎫</div>
+              <div class="top3-title">Bus Pass Discount</div>
+              <div class="top3-desc">50% off on monthly MTC/MCC bus pass</div>
+              <div class="top3-val">50% OFF</div>
+            </div>
+            <div class="top3-card bronze">
+              <div class="top3-rank">🥉 3rd Place</div>
+              <div class="top3-icon">⭐</div>
+              <div class="top3-title">Civic Honor Certificate</div>
+              <div class="top3-desc">Digital + printed certificate from Corporation</div>
+              <div class="top3-val">Certificate</div>
+            </div>
+          </div>
+
+          <!-- Standard Redeem -->
+          <div class="section-title" style="margin-top:20px">Redeem Your Points</div>
+          <div class="redeem-grid">
+            <div class="redeem-card disabled" id="redeemBus" onclick="redeemReward('bus','Bus Pass Discount',80)">
+              <div class="redeem-icon">🎫</div>
+              <div class="redeem-name">Bus Pass Discount</div>
+              <div class="redeem-cost">80 pts</div>
+            </div>
+            <div class="redeem-card disabled" id="redeemTax" onclick="redeemReward('tax','Transport Recharge',150)">
+              <div class="redeem-icon">🚌</div>
+              <div class="redeem-name">Transport Recharge</div>
+              <div class="redeem-cost">150 pts</div>
+            </div>
+            <div class="redeem-card disabled" id="redeemCivic" onclick="redeemReward('civic','Digital Certificate',30)">
+              <div class="redeem-icon">🏅</div>
+              <div class="redeem-name">Digital Certificate</div>
+              <div class="redeem-cost">30 pts</div>
+            </div>
+            <div class="redeem-card disabled" id="redeemParks" onclick="redeemReward('parks','Park Entry Pass',50)">
+              <div class="redeem-icon">🌳</div>
+              <div class="redeem-name">Park Entry Pass</div>
+              <div class="redeem-cost">50 pts</div>
+            </div>
+          </div>
+
+          <div style="text-align:center;font-size:0.68rem;color:var(--text-muted);margin-top:8px;">
+            💡 Earn more points by reporting overflows and correct segregation
+          </div>
+        </div><!-- /rpanel-redeem -->
+
+
+        <!-- ════ TAB: COMMUNITY REWARDS ════ -->
+        <div class="rwd-panel" id="rpanel-community">
+
+          <!-- Cleanest Ward Banner -->
+          <div class="cleanest-ward-banner">
+            <div class="cw-glow"></div>
+            <div class="cw-icon">🏆</div>
+            <div class="cw-content">
+              <div class="cw-title">Cleanest Ward of the Month</div>
+              <div class="cw-subtitle">February 2026</div>
+              <div class="cw-winner" id="cwWinner">🌿 Ward 14 – Koodal Nagar</div>
+              <div class="cw-score">97.3% cleanliness score · 0 overflows this week</div>
+            </div>
+          </div>
+
+          <!-- Community Rewards -->
+          <div class="section-title">Community Prizes</div>
+          <div class="community-rewards">
+            <div class="comm-reward-card trees">
+              <div class="comm-reward-header">
+                <div class="comm-reward-icon">🌱</div>
+                <div class="comm-reward-badge">Cleanest Ward</div>
+              </div>
+              <div class="comm-reward-title">Tree Saplings Distribution</div>
+              <div class="comm-reward-desc">
+                The entire ward receives free tree saplings from Madurai Municipal Corporation.
+                Distributed to every household for home/street plantation.
+              </div>
+              <div class="comm-reward-detail">
+                <div class="comm-detail-row"><span>🪴 Quantity</span><span>50 saplings / ward</span></div>
+                <div class="comm-detail-row"><span>📅 Distribution</span><span>1st week of next month</span></div>
+                <div class="comm-detail-row"><span>🌳 Species</span><span>Neem, Pongamia, Tulsi</span></div>
+              </div>
+            </div>
+
+            <div class="comm-reward-card compost">
+              <div class="comm-reward-header">
+                <div class="comm-reward-icon">♻️</div>
+                <div class="comm-reward-badge">Top Segregation Ward</div>
+              </div>
+              <div class="comm-reward-title">Compost Support Kit</div>
+              <div class="comm-reward-desc">
+                Ward with highest correct segregation rate gets a complete
+                home composting kit sponsored by MCC & Thooimai Thidal programme.
+              </div>
+              <div class="comm-reward-detail">
+                <div class="comm-detail-row"><span>🪣 Kit includes</span><span>Composter + Microbes</span></div>
+                <div class="comm-detail-row"><span>📦 Per ward</span><span>25 kits distributed</span></div>
+                <div class="comm-detail-row"><span>🎯 Eligible wards</span><span>Top 2 wards</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Ward Rankings for Community -->
+          <div class="section-title" style="margin-top:20px">Ward Cleanliness Rankings</div>
+          <div class="ward-rankings" id="wardRankings"></div>
+
+        </div><!-- /rpanel-community -->
+
+      </div><!-- /page-rewards -->
+
+      <!-- ══ PAGE: ALERTS ══ -->
+      <div class="page" id="page-alerts">
+        <div class="page-title">🔔 Alert Status</div>
+        <div class="page-desc">Municipal authority feed · Madurai Ward Operations</div>
+
+        <div class="alert-stats">
+          <div class="alert-stat">
+            <div class="alert-stat-num" style="color:var(--red)" id="aStatCritical">0</div>
+            <div class="alert-stat-label">Critical</div>
+          </div>
+          <div class="alert-stat">
+            <div class="alert-stat-num" style="color:var(--orange)" id="aStatWarning">0</div>
+            <div class="alert-stat-label">Warnings</div>
+          </div>
+          <div class="alert-stat">
+            <div class="alert-stat-num" style="color:var(--green)" id="aStatResolved">0</div>
+            <div class="alert-stat-label">Resolved</div>
+          </div>
+        </div>
+
+        <!-- Bin Status Grid -->
+        <div class="section-title">Bin Status Overview</div>
+        <div class="bin-status-grid" id="binStatusGrid"></div>
+
+        <!-- Alert Feed -->
+        <div class="section-title">
+          Live Alert Feed
+          <button onclick="clearFeed()"
+            style="background:none;border:none;font-size:0.65rem;color:var(--text-muted);cursor:pointer;margin-left:8px;">Clear</button>
+        </div>
+        <div class="alert-feed" id="alertFeed">
+          <div data-placeholder style="text-align:center;color:var(--text-muted);font-size:0.8rem;padding:20px;">
+            System monitoring... No active alerts 🟢
+          </div>
+        </div>
+
+        <!-- Cleaning Requests – Sanitation Worker / Admin only -->
+        <div id="cleaningRequestsWrap" style="display:none;margin-top:20px;">
+          <div class="section-title">🧹 Cleaning Requests
+            <span
+              style="font-size:0.62rem;color:var(--blue);font-weight:600;background:var(--blue-dim);padding:2px 8px;border-radius:10px;margin-left:4px;">Worker
+              · Admin</span>
+          </div>
+          <div class="glass-card" style="padding:14px 16px;">
+            <div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:10px;">
+              Auto-generated when bin fill ≥ 95% · Sanitation worker notified via SMS
+            </div>
+            <div id="cleaningRequestsPanel">
+              <div style="color:var(--text-muted);font-size:0.78rem;padding:8px 0;">No active cleaning requests 🟢</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Municipal Contact -->
+        <div class="section-title" style="margin-top:20px;">📞 Municipal Contact</div>
+        <div class="municipal-card">
+          <div class="municipal-title">🏛️ Madurai City Corporation – Ward Operations</div>
+          <div class="contact-row">
+            <span class="contact-icon">📞</span>
+            <span>0452-2345678 (Ward Control Room)</span>
+          </div>
+          <div class="contact-row">
+            <span class="contact-icon">📱</span>
+            <span>+91 94890 12345 (Emergency Waste)</span>
+          </div>
+          <div class="contact-row">
+            <span class="contact-icon">📧</span>
+            <span>waste@maduraimcc.gov.in</span>
+          </div>
+          <div class="contact-row">
+            <span class="contact-icon">🌐</span>
+            <span>maduraimcc.gov.in / Swachh Bharat App</span>
+          </div>
+          <div class="contact-row">
+            <span class="contact-icon">🕐</span>
+            <span>Collection: 06:00 AM – 08:00 AM daily</span>
+          </div>
+        </div>
+      </div>
+
+
+      <!-- ══ PAGE: ADMIN DASHBOARD ══ -->
+      <div class="page" id="page-admin">
+        <div class="page-title">🛡️ Admin Dashboard</div>
+        <div class="page-desc">Madurai Municipal Corporation · Real-time Operations Centre</div>
+
+        <!-- ── Admin Role Note ── -->
+        <div class="admin-role-note" id="adminRoleNote">
+          <span>🔐 Viewing as <strong id="adRoleLabel">Citizen</strong></span>
+          <button onclick="switchRole('admin')"
+            style="background:var(--blue-dim);color:var(--blue);border:1px solid rgba(14,165,233,0.3);border-radius:6px;padding:3px 10px;font-size:0.65rem;font-weight:700;cursor:pointer;margin-left:8px;">Switch
+            to Admin</button>
+        </div>
+
+        <!-- ═══ ROW 1: KPI STATS ═══ -->
+        <div class="admin-kpi-row">
+          <div class="admin-kpi">
+            <div class="admin-kpi-icon">🗑️</div>
+            <div class="admin-kpi-val" id="adKpiBins">10</div>
+            <div class="admin-kpi-label">Total Bins</div>
+          </div>
+          <div class="admin-kpi">
+            <div class="admin-kpi-icon">🟢</div>
+            <div class="admin-kpi-val" style="color:var(--green)" id="adKpiOk">7</div>
+            <div class="admin-kpi-label">Bins OK</div>
+          </div>
+          <div class="admin-kpi">
+            <div class="admin-kpi-icon">🟡</div>
+            <div class="admin-kpi-val" style="color:var(--yellow)" id="adKpiWarn">2</div>
+            <div class="admin-kpi-label">Warning</div>
+          </div>
+          <div class="admin-kpi" style="border-color:rgba(239,68,68,0.3)">
+            <div class="admin-kpi-icon">🔴</div>
+            <div class="admin-kpi-val" style="color:var(--red)" id="adKpiAlert">1</div>
+            <div class="admin-kpi-label">Critical</div>
+          </div>
+          <div class="admin-kpi">
+            <div class="admin-kpi-icon">📸</div>
+            <div class="admin-kpi-val" style="color:var(--blue)" id="adKpiReports">0</div>
+            <div class="admin-kpi-label">Reports</div>
+          </div>
+          <div class="admin-kpi">
+            <div class="admin-kpi-icon">♻️</div>
+            <div class="admin-kpi-val" style="color:var(--purple)" id="adKpiSeg">84%</div>
+            <div class="admin-kpi-label">Segregation</div>
+          </div>
+        </div>
+
+        <!-- ═══ ROW 2: BIN STATUS + WASTE TYPE ═══ -->
+        <div class="admin-row2">
+
+          <!-- Real-time Bin Status Panel -->
+          <div class="admin-panel">
+            <div class="admin-panel-title">📡 Real-time Bin Status
+              <span class="live-pill" style="font-size:0.55rem;margin-left:6px">● LIVE</span>
+            </div>
+            <div style="font-size:0.68rem;color:var(--text-muted);margin-bottom:10px">
+              Ward <span id="adBinWard">12</span> · B-12-01 Anna Nagar
+            </div>
+
+            <!-- Bio Bin Row -->
+            <div class="admin-bin-row" id="adBioRow">
+              <div class="admin-bin-type-label bio">🌿 Bio</div>
+              <div style="flex:1">
+                <div class="admin-bin-bar-wrap">
+                  <div class="admin-bin-bar bio" id="adBioBar" style="width:0%"></div>
+                </div>
+                <div class="admin-bin-sensors">
+                  <span>💧 <span id="adBioMoisture">—</span></span>
+                  <span>📐 <span id="adBioDist">—</span> cm</span>
+                  <span>🔬 <span id="adBioType">—</span></span>
+                </div>
+              </div>
+              <div class="admin-bin-pct" id="adBioPct">0%</div>
+              <div class="admin-bin-badge green" id="adBioStatus">OK</div>
+            </div>
+
+            <!-- Non-Bio Bin Row -->
+            <div class="admin-bin-row" id="adNonbioRow">
+              <div class="admin-bin-type-label nonbio">♻️ Non-Bio</div>
+              <div style="flex:1">
+                <div class="admin-bin-bar-wrap">
+                  <div class="admin-bin-bar nonbio" id="adNonbioBar" style="width:0%"></div>
+                </div>
+                <div class="admin-bin-sensors">
+                  <span>🔩 <span id="adNonbioMetal">—</span></span>
+                  <span>📡 <span id="adNonbioIR">—</span></span>
+                  <span>📐 <span id="adNonbioDist">—</span> cm</span>
+                </div>
+              </div>
+              <div class="admin-bin-pct" id="adNonbioPct">0%</div>
+              <div class="admin-bin-badge green" id="adNonbioStatus">OK</div>
+            </div>
+
+            <div style="font-size:0.6rem;color:var(--text-muted);margin-top:8px;text-align:right">
+              🕐 Last sync: <span id="adLastSync">—</span>
+            </div>
+          </div>
+
+          <!-- Waste Type Donut Chart -->
+          <div class="admin-panel admin-donut-panel">
+            <div class="admin-panel-title">♻️ Waste Type Split</div>
+            <div class="admin-donut-wrap">
+              <svg class="admin-donut-svg" viewBox="0 0 120 120">
+                <circle class="donut-track" cx="60" cy="60" r="46" />
+                <circle class="donut-arc donut-bio" id="donutBio" cx="60" cy="60" r="46" transform="rotate(-90 60 60)"
+                  stroke-dasharray="145 144" stroke-dashoffset="0" />
+                <circle class="donut-arc donut-nonbio" id="donutNonbio" cx="60" cy="60" r="46"
+                  transform="rotate(-90 60 60)" stroke-dasharray="144 144" stroke-dashoffset="-145" />
+              </svg>
+              <div class="admin-donut-center">
+                <div class="admin-donut-total" id="adTotalBins">10</div>
+                <div class="admin-donut-sub">Bins</div>
+              </div>
+            </div>
+            <div class="admin-donut-legend">
+              <div class="donut-legend-row">
+                <span class="donut-dot bio-dot"></span>
+                <span>Biodegradable</span>
+                <span class="donut-legend-val bio" id="donutBioPct">50%</span>
+              </div>
+              <div class="donut-legend-row">
+                <span class="donut-dot nonbio-dot"></span>
+                <span>Non-Biodegradable</span>
+                <span class="donut-legend-val nonbio" id="donutNonbioPct">50%</span>
+              </div>
+            </div>
+          </div>
+
+        </div><!-- /admin-row2 -->
+
+        <!-- ═══ ROW 3: OVERFLOW ALERTS + SEGREGATION ═══ -->
+        <div class="admin-row3">
+
+          <!-- Overflow Alert Feed -->
+          <div class="admin-panel">
+            <div class="admin-panel-title">🚨 Live Overflow Alerts</div>
+            <div class="admin-alert-feed" id="adminAlertFeed">
+              <div class="admin-alert-empty">🟢 No active overflow alerts</div>
+            </div>
+            <button class="admin-action-btn" onclick="navigate('alerts')">View All Alerts →</button>
+          </div>
+
+          <!-- Segregation Accuracy -->
+          <div class="admin-panel">
+            <div class="admin-panel-title">♻️ Segregation Accuracy</div>
+            <div class="seg-accuracy-hero">
+              <div class="seg-accuracy-num" id="adSegPct">84%</div>
+              <div class="seg-accuracy-label">Overall This Month</div>
+            </div>
+            <div class="seg-breakdown">
+              <div class="seg-row">
+                <span class="seg-label">✅ Correct</span>
+                <div class="seg-bar-wrap">
+                  <div class="seg-bar correct" id="adSegCorrectBar" style="width:84%"></div>
+                </div>
+                <span class="seg-val green" id="adSegCorrect">84%</span>
+              </div>
+              <div class="seg-row">
+                <span class="seg-label">❌ Wrong Bin</span>
+                <div class="seg-bar-wrap">
+                  <div class="seg-bar wrong" id="adSegWrongBar" style="width:16%"></div>
+                </div>
+                <span class="seg-val red" id="adSegWrong">16%</span>
+              </div>
+            </div>
+            <div class="seg-ward-grid" id="adSegWardGrid"></div>
+          </div>
+
+        </div><!-- /admin-row3 -->
+
+        <!-- ═══ MONTHLY LEADERBOARD OVERVIEW ═══ -->
+        <div class="section-title" style="margin-top:20px">🏆 Monthly Leaderboard Overview</div>
+        <div class="admin-panel" style="padding:14px 16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div style="font-size:0.72rem;font-weight:700;color:var(--yellow)" id="adLbMonth">February 2026</div>
+            <button class="admin-action-btn" style="margin:0"
+              onclick="switchRewardTab('leaderboard');navigate('rewards')">Full View →</button>
+          </div>
+          <div class="admin-lb-list" id="adminLbList"></div>
+        </div>
+
+        <!-- ═══ AREA-WISE ANALYTICS ═══ -->
+        <div class="section-title" style="margin-top:20px">📊 Area-wise Performance Analytics</div>
+        <div class="admin-area-table" id="adminAreaTable"></div>
+
+        <!-- ═══ QUICK ACTIONS ═══ -->
+        <div class="section-title" style="margin-top:20px">⚡ Quick Actions</div>
+        <div class="admin-actions-grid">
+          <button class="admin-quick-btn" onclick="navigate('iot')">
+            <span>📡</span><span>IoT Monitor</span>
+          </button>
+          <button class="admin-quick-btn" onclick="navigate('map')">
+            <span>🗺️</span><span>Live Map</span>
+          </button>
+          <button class="admin-quick-btn" onclick="navigate('alerts')">
+            <span>🔔</span><span>Alerts Feed</span>
+          </button>
+          <button class="admin-quick-btn" onclick="exportAdminReport()">
+            <span>📥</span><span>Export CSV</span>
+          </button>
+        </div>
+
+      </div><!-- /page-admin -->
+
+
+    </div><!-- /main-content -->
+
+    <!-- BOTTOM NAV -->
+    <nav class="bottom-nav" id="bottomNav">
+      <button class="nav-item active" id="nav-dashboard" onclick="navigate('dashboard')">
+        <span class="nav-icon">🏠</span>Dashboard
+      </button>
+      <button class="nav-item" id="nav-iot" onclick="navigate('iot')">
+        <span class="nav-icon">📡</span>IoT Feed
+      </button>
+      <button class="nav-item" id="nav-map" onclick="navigate('map')">
+        <span class="nav-icon">🗺️</span>Map
+      </button>
+      <button class="nav-item" id="nav-report" onclick="navigate('report')">
+        <span class="nav-icon">📸</span>Report
+      </button>
+      <button class="nav-item" id="nav-rewards" onclick="navigate('rewards')">
+        <span class="nav-icon">🎁</span>Rewards
+      </button>
+      <button class="nav-item" id="nav-alerts" onclick="navigate('alerts')">
+        <span class="nav-icon">🔔</span>Alerts
+        <span class="nav-badge" id="alertBadge" style="display:none">0</span>
+      </button>
+      <button class="nav-item" id="nav-admin" onclick="navigate('admin')">
+        <span class="nav-icon">🛡️</span>Admin
+      </button>
+    </nav>
+
+  </div><!-- /app -->
+
+  <!-- Scripts -->
+  <script src="firebase-sim.js"></script>
+  <script src="iot.js"></script>
+  <script src="map.js"></script>
+  <script src="app.js"></script>
+</body>
+
+</html>
